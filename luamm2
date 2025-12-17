@@ -1,0 +1,152 @@
+-- Wait for game to load
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local VirtualUser = game:GetService("VirtualUser")
+
+-- Player
+local Player = Players.LocalPlayer
+
+-- Remotes
+local Remotes = game.ReplicatedStorage:WaitForChild("Remotes")
+local Gameplay = Remotes:WaitForChild("Gameplay")
+
+local CoinCollectedEvent = Gameplay:WaitForChild("CoinCollected")
+local RoundStartEvent = Gameplay:WaitForChild("RoundStart")
+local RoundEndEvent = Gameplay:WaitForChild("RoundEndFade")
+
+-- Settings
+local CurrentCoinType = "SnowToken"
+local autofarmspeed = 25
+
+local ResetWhenFullBag = true
+local AutofarmStarted = true
+local AutofarmIN = false
+local Autofarmrare = false
+
+local collected = 0
+
+--------------------------------------------------
+-- FUNCTIONS
+--------------------------------------------------
+
+local function returncoincontainer()
+	for _, v in pairs(workspace:GetChildren()) do
+		if v:IsA("Model") and v:FindFirstChild("CoinContainer") then
+			return v.CoinContainer
+		end
+	end
+	return nil
+end
+
+local function rareegg(container)
+	if not container then return end
+
+	for _, v in pairs(container:GetChildren()) do
+		if v:FindFirstChild("ParticleEmitter") then
+			if Player.Character then
+				Player.Character:MoveTo(v.Position)
+			end
+		end
+	end
+end
+
+local function FindNearestCoin(container)
+	local nearestCoin = nil
+	local shortestDistance = math.huge
+
+	if not container then return {nil, shortestDistance} end
+	if not Player.Character or not Player.Character:FindFirstChild("Head") then
+		return {nil, shortestDistance}
+	end
+
+	for _, v in pairs(container:GetChildren()) do
+		if v:GetAttribute("CoinID") == CurrentCoinType
+			and v:FindFirstChild("TouchInterest")
+			and v:FindFirstChild("CoinVisual")
+			and v.CoinVisual:IsA("MeshPart") then
+
+			local distance = (Player.Character.Head.Position - v.Position).Magnitude
+			if distance < shortestDistance then
+				nearestCoin = v
+				shortestDistance = distance
+			end
+		end
+	end
+
+	return {nearestCoin, shortestDistance}
+end
+
+--------------------------------------------------
+-- EVENTS
+--------------------------------------------------
+
+CoinCollectedEvent.OnClientEvent:Connect(function(cointype, current, max)
+	AutofarmIN = true
+	collected += 1
+
+	if cointype == CurrentCoinType and tonumber(current) == tonumber(max) then
+		AutofarmIN = false
+		if ResetWhenFullBag and Player.Character then
+			Player.Character:FindFirstChild("Humanoid").Health = 0
+		end
+	end
+end)
+
+RoundStartEvent.OnClientEvent:Connect(function()
+	AutofarmIN = true
+end)
+
+RoundEndEvent.OnClientEvent:Connect(function()
+	AutofarmIN = false
+end)
+
+--------------------------------------------------
+-- AUTOFARM LOOP
+--------------------------------------------------
+
+task.spawn(function()
+	while task.wait() do
+		local container = returncoincontainer()
+
+		if Autofarmrare then
+			rareegg(container)
+		end
+
+		if AutofarmStarted and AutofarmIN and Player.Character and container then
+			local result = FindNearestCoin(container)
+			local coin = result[1]
+			local distance = result[2]
+
+			if coin then
+				local tween = TweenService:Create(
+					Player.Character.Head,
+					TweenInfo.new(distance / autofarmspeed, Enum.EasingStyle.Linear),
+					{CFrame = CFrame.new(coin.Position)}
+				)
+
+				tween:Play()
+
+				while coin:FindFirstChild("TouchInterest") do
+					task.wait()
+				end
+
+				tween:Cancel()
+			end
+		end
+	end
+end)
+
+--------------------------------------------------
+-- ANTI AFK
+--------------------------------------------------
+
+Player.Idled:Connect(function()
+	VirtualUser:CaptureController()
+	VirtualUser:ClickButton2(Vector2.new())
+end)
